@@ -1,0 +1,7 @@
+# 3x3 homography: track.jpg pixel (u,v,1) -> track metres (x,y,w); divide by w.
+# Origin = far-left corner of the white border centre-line (door side), x along far edge (0..6.74), y toward camera (0..7.92).
+# Fitted to the white border tape (rounded rectangle). Top-view image = 400 px/m.
+# Border corner radii (centre-line): TL=1.406 TR=1.138 BR=1.239 m (BL not visible).
+-1.291421760617706901e-02 -2.070437191409721378e-02 2.816222117011252379e+01
+-5.391804225912356571e-03 -4.288254451928782962e-02 2.450960965568515704e+01
+-7.933590027093008739e-04 -4.189541211706213943e-03 1.000000000000000000e+00

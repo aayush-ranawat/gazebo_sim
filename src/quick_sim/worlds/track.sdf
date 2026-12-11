@@ -1,0 +1,105 @@
+<?xml version="1.0" ?>
+<!-- 6.74 m (x) x 7.92 m (y) track (white-border centre-line), from a photo of the real track.
+     World origin = centre of the track's white border.
+     +X = right in the top-view image, +Y = up in the image (door side of the real room).
+     Floor = the extracted tape markings only (scripts/make_track_markings.py), with 0.2 m
+     of plain floor around the border; walls stand 0.2 m outside the border line. -->
+<sdf version="1.9">
+  <world name="arena">
+
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <scene>
+      <ambient>0.7 0.7 0.7 1</ambient>
+      <background>0.8 0.85 0.9 1</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <direction>-0.3 0.2 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+          <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+          <material>
+            <ambient>0.4 0.4 0.4 1</ambient>
+            <diffuse>0.4 0.4 0.4 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Track markings (visual only, 1 mm above ground; physics and lidar ignore it).
+         7.14 x 8.32 m = track + 0.2 m margin. Image TOP = +Y, RIGHT = +X.
+         Regenerate with scripts/make_track_markings.py,
+         or override at launch with floor_image:=/abs/path.png | none. -->
+    <model name="floor_image">
+      <static>true</static>
+      <pose>0 0 0.001 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <cast_shadows>false</cast_shadows>
+          <geometry><plane><normal>0 0 1</normal><size>7.14 8.32</size></plane></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>textures/track_markings.png</albedo_map>
+                <metalness>0.0</metalness>
+                <roughness>0.9</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Walls: 0.1 m thick, 0.3 m tall, 0.2 m outside the border line.
+         Inner faces at x = +/-3.57 m, y = +/-4.16 m. -->
+    <model name="walls">
+      <static>true</static>
+      <link name="link">
+        <collision name="north_c"><pose>0 4.21 0.15 0 0 0</pose><geometry><box><size>7.34 0.1 0.3</size></box></geometry></collision>
+        <visual name="north_v"><pose>0 4.21 0.15 0 0 0</pose><geometry><box><size>7.34 0.1 0.3</size></box></geometry>
+          <material><ambient>0.25 0.25 0.27 1</ambient><diffuse>0.25 0.25 0.27 1</diffuse></material></visual>
+
+        <collision name="south_c"><pose>0 -4.21 0.15 0 0 0</pose><geometry><box><size>7.34 0.1 0.3</size></box></geometry></collision>
+        <visual name="south_v"><pose>0 -4.21 0.15 0 0 0</pose><geometry><box><size>7.34 0.1 0.3</size></box></geometry>
+          <material><ambient>0.25 0.25 0.27 1</ambient><diffuse>0.25 0.25 0.27 1</diffuse></material></visual>
+
+        <collision name="east_c"><pose>3.62 0 0.15 0 0 0</pose><geometry><box><size>0.1 8.32 0.3</size></box></geometry></collision>
+        <visual name="east_v"><pose>3.62 0 0.15 0 0 0</pose><geometry><box><size>0.1 8.32 0.3</size></box></geometry>
+          <material><ambient>0.25 0.25 0.27 1</ambient><diffuse>0.25 0.25 0.27 1</diffuse></material></visual>
+
+        <collision name="west_c"><pose>-3.62 0 0.15 0 0 0</pose><geometry><box><size>0.1 8.32 0.3</size></box></geometry></collision>
+        <visual name="west_v"><pose>-3.62 0 0.15 0 0 0</pose><geometry><box><size>0.1 8.32 0.3</size></box></geometry>
+          <material><ambient>0.25 0.25 0.27 1</ambient><diffuse>0.25 0.25 0.27 1</diffuse></material></visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

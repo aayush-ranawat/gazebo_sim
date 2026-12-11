@@ -1,0 +1,126 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+    Splitter Ratio: 0.5
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.5
+      Plane Cell Count: 18
+      Color: 160; 160; 164
+      Reference Frame: world
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: false
+      Value: false
+    - Class: rviz_default_plugins/RobotModel
+      Name: Car Model
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /car/robot_description
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      TF Prefix: car
+      Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: Car Scan
+      Enabled: true
+      Topic:
+        Value: /car/scan
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Color Transformer: FlatColor
+      Color: 255; 60; 60
+      Size (m): 0.03
+      Style: Flat Squares
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Name: Car Camera
+      Enabled: true
+      Topic:
+        Value: /car/camera/image_raw
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Value: true
+    - Class: rviz_default_plugins/RobotModel
+      Name: Diffbot Model
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /diffbot/robot_description
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      TF Prefix: diffbot
+      Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: Diffbot Scan
+      Enabled: true
+      Topic:
+        Value: /diffbot/scan
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Color Transformer: FlatColor
+      Color: 60; 120; 255
+      Size (m): 0.03
+      Style: Flat Squares
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Name: Diffbot Camera
+      Enabled: false
+      Topic:
+        Value: /diffbot/camera/image_raw
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Value: false
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: world
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /goal_pose
+    - Class: rviz_default_plugins/PublishPoint
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Distance: 11
+      Focal Point: {X: 0, Y: 0, Z: 0}
+      Pitch: 0.9
+      Yaw: 3.9
+      Target Frame: <Fixed Frame>
+      Value: Orbit (rviz)
+    Saved: ~
+Window Geometry:
+  Height: 900
+  Width: 1400
+  X: 100
+  Y: 60

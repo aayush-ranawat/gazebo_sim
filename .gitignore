@@ -1,0 +1,26 @@
+# colcon build outputs (regenerate with: colcon build --symlink-install)
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Editor / IDE (VS Code IntelliSense database, machine-specific configs)
+.vscode/
+.idea/
+*.swp
+*~
+
+# Gazebo / ROS runtime leftovers
+*.bag
+*.db3
+*.mcap
+rosbag2_*/
+core
+core.*
+
+# OS
+.DS_Store
