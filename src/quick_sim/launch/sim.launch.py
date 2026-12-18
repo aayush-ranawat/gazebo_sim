@@ -1,31 +1,74 @@
-"""Launch a walled arena with an Ackermann car and a diff-drive (unicycle) robot.
+"""Launch the track (or the 5 x 5 m arena) with a Quanser QCar and a Hiwonder Ackermann car.
 
     ros2 launch quick_sim sim.launch.py                               # 6.74 x 7.92 m track (default)
     ros2 launch quick_sim sim.launch.py world:=arena_5x5.sdf          # 5 x 5 m test arena
     ros2 launch quick_sim sim.launch.py gui:=false rviz:=false        # headless
-    ros2 launch quick_sim sim.launch.py spawn_diffbot:=false car_x:=1.0
+    ros2 launch quick_sim sim.launch.py spawn_hiwonder:=false qcar_x:=1.0
+    ros2 launch quick_sim sim.launch.py all_cameras:=true             # + QCar side/back CSI, ZED right
 """
 import os
 import re
 import tempfile
+import xml.etree.ElementTree as ET
+
+import yaml
 
 import xacro
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
+                            IncludeLaunchDescription, OpaqueFunction)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
 PKG = 'quick_sim'
 
-ROBOTS = {'car': 'ackermann_car.urdf.xacro', 'diffbot': 'diffbot.urdf.xacro'}
-# default spawn pose (x, y, yaw) per world; worlds not listed use the 'track.sdf' entry
-WORLD_SPAWNS = {
-    # track: car in the bottom corridor heading +x, diffbot in the centre circle
-    'track.sdf': {'car': (0.0, -3.68, 0.0), 'diffbot': (0.0, 0.0, 0.0)},
-    'arena_5x5.sdf': {'car': (-1.5, -1.0, 0.0), 'diffbot': (1.0, 1.0, 3.14159)},
+# namespace -> (xacro file, wheelbase in m for ackermann_cmd -> cmd_vel, spawn height of base_link)
+ROBOTS = {
+    'qcar': ('qcar.urdf.xacro', 0.25725, 0.017),          # base_link 1.2 cm above the floor
+    'hiwonder': ('hiwonder_acker.urdf.xacro', 0.173, 0.005),  # base_link on the floor
 }
-SPAWN_Z = 0.06  # base_link sits at wheel-axle height (0.05 m)
+# default spawn pose (x, y, yaw) of base_link per world; worlds not listed use the 'track.sdf' entry
+WORLD_SPAWNS = {
+    # track: QCar in the bottom corridor heading +x, Hiwonder in the top corridor heading -x
+    'track.sdf': {'qcar': (0.0, -3.65, 0.0), 'hiwonder': (0.0, 3.60, 3.14159)},
+    'arena_5x5.sdf': {'qcar': (-1.5, -1.0, 0.0), 'hiwonder': (1.0, 1.0, 3.14159)},
+}
+
+# Gazebo sensor type -> (ROS type, gz type) for the bridge
+SENSOR_MSGS = {
+    'gpu_lidar': ('sensor_msgs/msg/LaserScan', 'gz.msgs.LaserScan'),
+    'camera': ('sensor_msgs/msg/Image', 'gz.msgs.Image'),
+    'imu': ('sensor_msgs/msg/Imu', 'gz.msgs.IMU'),
+}
+ODOM = ('nav_msgs/msg/Odometry', 'gz.msgs.Odometry')
+
+
+def _bridge_entries(urdf):
+    """ros_gz_bridge entries for every sensor and plugin topic in a robot's URDF."""
+    def entry(topic, types, direction='GZ_TO_ROS', ros_topic=None):
+        return {'ros_topic_name': ros_topic or topic, 'gz_topic_name': topic,
+                'ros_type_name': types[0], 'gz_type_name': types[1], 'direction': direction}
+
+    out = []
+    root = ET.fromstring(urdf)
+    for sensor in root.iter('sensor'):
+        out.append(entry(sensor.findtext('topic'), SENSOR_MSGS[sensor.get('type')]))
+        info = sensor.findtext('camera/camera_info_topic')
+        if info:
+            out.append(entry(info, ('sensor_msgs/msg/CameraInfo', 'gz.msgs.CameraInfo')))
+    for plugin in root.iter('plugin'):
+        name = plugin.get('name')
+        if name.endswith('AckermannSteering'):
+            out += [entry(plugin.findtext('topic'), ('geometry_msgs/msg/Twist', 'gz.msgs.Twist'), 'ROS_TO_GZ'),
+                    entry(plugin.findtext('odom_topic'), ODOM),
+                    entry(plugin.findtext('tf_topic'), ('tf2_msgs/msg/TFMessage', 'gz.msgs.Pose_V'),
+                          ros_topic='/tf')]
+        elif name.endswith('OdometryPublisher'):   # ground truth; its tf topic is left unbridged
+            out.append(entry(plugin.findtext('odom_topic'), ODOM))
+        elif name.endswith('JointStatePublisher'):
+            out.append(entry(plugin.findtext('topic'), ('sensor_msgs/msg/JointState', 'gz.msgs.Model')))
+    return out
 
 
 def _truthy(context, name):
@@ -68,29 +111,31 @@ def _setup(context):
         gz_args = '-s --headless-rendering ' + gz_args
 
     actions = [
+        # lets Gazebo resolve the robots' package://quick_sim/... meshes
+        AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', os.path.dirname(share)),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(
                 get_package_share_directory('ros_gz_sim'), 'launch', 'gz_sim.launch.py')),
             launch_arguments={'gz_args': gz_args, 'on_exit_shutdown': 'true'}.items(),
         ),
-        Node(
-            package='ros_gz_bridge', executable='parameter_bridge', name='gz_bridge',
-            parameters=[{'config_file': os.path.join(share, 'config', 'bridge.yaml'),
-                         'use_sim_time': True}],
-            output='screen',
-        ),
     ]
+    bridge = [{'ros_topic_name': '/clock', 'gz_topic_name': '/clock',
+               'ros_type_name': 'rosgraph_msgs/msg/Clock', 'gz_type_name': 'gz.msgs.Clock',
+               'direction': 'GZ_TO_ROS'}]
 
     spawns = WORLD_SPAWNS.get(os.path.basename(context.launch_configurations['world']),
                               WORLD_SPAWNS['track.sdf'])
-    for name, xacro_file in ROBOTS.items():
+    for name, (xacro_file, wheelbase, spawn_z) in ROBOTS.items():
         if not _truthy(context, f'spawn_{name}'):
             continue
         # '' = use the world's default pose
         x, y, yaw = (context.launch_configurations[f'{name}_{k}'] or str(v)
                      for k, v in zip(('x', 'y', 'yaw'), spawns[name]))
         urdf = xacro.process_file(os.path.join(share, 'urdf', xacro_file),
-                                  mappings={'ns': name}).toxml()
+                                  mappings={'ns': name,
+                                            'all_cameras': context.launch_configurations['all_cameras']}
+                                  ).toxml()
+        bridge += _bridge_entries(urdf)
         actions += [
             Node(
                 package='robot_state_publisher', executable='robot_state_publisher',
@@ -102,7 +147,7 @@ def _setup(context):
             Node(
                 package='ros_gz_sim', executable='create', output='screen',
                 arguments=['-name', name, '-topic', f'/{name}/robot_description',
-                           '-x', x, '-y', y, '-z', str(SPAWN_Z), '-Y', yaw],
+                           '-x', x, '-y', y, '-z', str(spawn_z), '-Y', yaw],
             ),
             # world -> <ns>/odom at the spawn pose, so every robot lives in one TF tree
             Node(
@@ -112,14 +157,21 @@ def _setup(context):
                            '--frame-id', 'world', '--child-frame-id', f'{name}/odom'],
                 parameters=[{'use_sim_time': True}],
             ),
+            # <ns>/ackermann_cmd (AckermannDriveStamped, as both real cars take) -> <ns>/cmd_vel
+            Node(
+                package=PKG, executable='ackermann_to_twist.py', namespace=name,
+                parameters=[{'wheelbase': wheelbase, 'use_sim_time': True}],
+            ),
         ]
 
-    if _truthy(context, 'spawn_car'):
-        # F1TENTH-style /car/drive (AckermannDriveStamped) -> /car/cmd_vel
-        actions.append(Node(
-            package=PKG, executable='ackermann_to_twist.py', namespace='car',
-            parameters=[{'wheelbase': 0.33, 'use_sim_time': True}],
-        ))
+    bridge_file = os.path.join(tempfile.gettempdir(), f'quick_sim_{os.getpid()}_bridge.yaml')
+    with open(bridge_file, 'w') as f:
+        yaml.safe_dump(bridge, f, sort_keys=False)
+    actions.append(Node(
+        package='ros_gz_bridge', executable='parameter_bridge', name='gz_bridge',
+        parameters=[{'config_file': bridge_file, 'use_sim_time': True}],
+        output='screen',
+    ))
 
     if _truthy(context, 'rviz'):
         actions.append(Node(
@@ -139,6 +191,8 @@ def generate_launch_description():
                                           "'none' = plain floor, or a path to a .png/.jpg)"),
         DeclareLaunchArgument('gui', default_value='true', description='Show Gazebo GUI'),
         DeclareLaunchArgument('rviz', default_value='true', description='Start RViz'),
+        DeclareLaunchArgument('all_cameras', default_value='false',
+                              description="true: also the QCar's side/back CSI cameras and the ZED-M right image"),
     ]
     for name in ROBOTS:
         args.append(DeclareLaunchArgument(f'spawn_{name}', default_value='true'))

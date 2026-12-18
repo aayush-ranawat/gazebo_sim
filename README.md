@@ -1,4 +1,4 @@
-# quick_sim — track arena (6.74 m × 7.92 m), Ackermann car + unicycle robot (ROS 2 Jazzy / Gazebo Harmonic)
+# quick_sim — track arena (6.74 m × 7.92 m), Quanser QCar + Hiwonder Ackermann car (ROS 2 Jazzy / Gazebo Harmonic)
 
 ## Build & run
 ```bash
@@ -12,12 +12,13 @@ ros2 launch quick_sim sim.launch.py world:=arena_5x5.sdf     # the original 5 x 
 ros2 launch quick_sim sim.launch.py gui:=false rviz:=false   # headless (EGL rendering)
 ```
 
-Launch args: `gui`, `rviz`, `world` (`track.sdf` | `arena_5x5.sdf` | path), `floor_image`, `spawn_car`, `spawn_diffbot`,
-`car_x car_y car_yaw`, `diffbot_x diffbot_y diffbot_yaw`. When the pose args are left empty, each world's default pose is used:
+Launch args: `gui`, `rviz`, `world` (`track.sdf` | `arena_5x5.sdf` | path), `floor_image`, `all_cameras`,
+`spawn_qcar`, `spawn_hiwonder`, `qcar_x qcar_y qcar_yaw`, `hiwonder_x hiwonder_y hiwonder_yaw`.
+When the pose args are left empty, each world's default pose of `base_link` is used:
 
-| World | Size (inner) | Car spawn | Diffbot spawn |
+| World | Size (inner) | QCar spawn | Hiwonder spawn |
 |---|---|---|---|
-| `track.sdf` (default) | track 6.74 (x) × 7.92 (y) m; walls 0.2 m outside it (7.14 × 8.32 m), 0.3 m tall | (0, −3.68), yaw 0: bottom corridor, heading +x | (0, 0), yaw 0: centre circle |
+| `track.sdf` (default) | track 6.74 (x) × 7.92 (y) m; walls 0.2 m outside it (7.14 × 8.32 m), 0.3 m tall | (0, −3.65), yaw 0: bottom corridor, heading +x | (0, 3.60), yaw π: top corridor, heading −x |
 | `arena_5x5.sdf` | 5 × 5 m, walls 0.6 m tall | (−1.5, −1.0), yaw 0 | (1.0, 1.0), yaw π |
 
 ## Track world (`track.sdf`)
@@ -53,42 +54,60 @@ ros2 launch quick_sim sim.launch.py floor_image:=none             # plain grey f
 - The 5 × 5 m arena's default image is a grid with an oval lane, from `scripts/make_floor_image.py`.
 
 ## Drive
+Both real cars take `ackermann_cmd`, so the sim does too (plus `cmd_vel`):
 ```bash
-# Twist (both robots)
-ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/car/cmd_vel
-ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/diffbot/cmd_vel
-
-# F1TENTH-style Ackermann command for the car
-ros2 topic pub -r 10 /car/drive ackermann_msgs/msg/AckermannDriveStamped \
+ros2 topic pub -r 10 /qcar/ackermann_cmd ackermann_msgs/msg/AckermannDriveStamped \
   "{drive: {speed: 0.5, steering_angle: 0.3}}"
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/hiwonder/cmd_vel
 ```
-For the car, `angular.z` is turned into a steering angle (R = v/ω). It only steers while it is moving.
+- `ackermann_cmd`: speed in m/s, steering angle in rad (+ = left). `scripts/ackermann_to_twist.py` turns it into `cmd_vel`
+  with each car's wheelbase. Like the real drivers, it stops the car 0.5 s after the last command.
+- `cmd_vel`: `linear.x` is the rear-axle speed and `angular.z` the yaw rate. It only steers while moving.
+  Gazebo keeps applying the last `cmd_vel` forever, so a node that drives through `cmd_vel` must send a stop itself.
 
 ## Robots
-| | `car` (Ackermann, red) | `diffbot` (unicycle, blue) |
+| | `qcar`: Quanser QCar | `hiwonder`: Hiwonder Ackermann chassis (acker_car) |
 |---|---|---|
-| Size | 0.48 × 0.18 m chassis, wheelbase 0.33, track 0.24, wheel r 0.05 | 0.30 × 0.22 m, wheel sep 0.28, wheel r 0.05, rear caster |
-| Drive | gz `AckermannSteering`, RWD, steer limit ±0.42 rad, -3…5 m/s | gz `DiffDrive`, ±1.5 m/s, ±3 rad/s |
-| Lidar | 270°, 720 samples, 20 Hz, 10 m | 360°, 360 samples, 10 Hz, 8 m |
-| Camera | 640×480 @ 30 Hz, 80° HFOV, front | same |
-| IMU | 100 Hz | 100 Hz |
+| Source | `~/repo/ros2_quanser/urdf/qcar.urdf` (Quanser's model and meshes) | `~/repo/acker_car/.../hardware_control/urdf/acker_car.urdf.xacro` |
+| Wheelbase, track, wheel r | 0.257, 0.157, 0.033 m | 0.173, 0.1795, 0.02775 m |
+| Mass | 2.8 kg (Quanser's) | 1.8 kg (estimate) |
+| Steering limit, top speed | ±30° (Quanser's model), 3 m/s | ±18° (driver's limit), 0.8 m/s |
+| `base_link` | the project's: 8.5 cm **behind** the rear axle, 1.2 cm above the floor | rear-axle centre **on the floor** |
+| Lidar | `scan`: RPLidar, frame `lidar`, 360 beams from −π, 10 Hz, 12 m, beam 0 = forwards | `scan`: LDS-03, frame `base_scan`, 400 beams, 10 Hz, 0.10–10 m, mounted at 181°, so beam 0 points **backwards** as on the car |
+| Cameras | `rgb/image_color`: RealSense colour, 640×480, 69°; `csi_front/image_raw`: 820×410, 160° | `zed/zed_node/left/image_rect_color`: ZED-M left, 1280×720, 90° |
+| `all_cameras:=true` adds | `csi_left`, `csi_right`, `csi_back` | `zed/zed_node/right/image_rect_color` |
+| IMU | `imu`, frame `base_link` | `zed/zed_node/imu/data`, frame `zed_camera_center` |
 
-`base_link` is at the centre of the rear axle (car) or the wheel axle (diffbot), 0.05 m above the ground.
+Both models keep the real cars' link names, so the TF tree looks like the real one with a `<ns>/` prefix.
+Each model file says what came from the source URDF and what was added for simulation.
 
-## ROS topics (`<ns>` = `car` | `diffbot`)
+Things that differ from the real cars:
+- **QCar steering:** the real car steers only about 20° left and 24° right (`~/repo/ros2_quanser/urdf/README.md`);
+  the sim uses Quanser's 30°. Change `steering_limit` in `qcar.urdf.xacro` to match the car.
+- **QCar commands:** the real car's own driving programs talk to `qcar_node` through `/qcar/user_command`, which isn't simulated.
+  `qcar_ackermann.py`'s input, `ackermann_cmd`, is.
+- **Hiwonder body:** its URDF has only a flat plate, so the body, wheel width, front track (= rear track), kingpins and
+  masses are estimates. Wheelbase, rear track and the lidar and ZED-M poses are the measured ones.
+- **Cameras:** pinhole images without lens distortion. The CSI cameras' 160° is stretched at the edges instead of fisheye.
+  The ZED image is `rgb8`, where the real wrapper sends `bgra8`. A homography calibrated on the real camera won't fit exactly.
+- **Wheel odometry** (`odom`) is the drive plugin's: it integrates the rear-axle motion and labels it `base_link`.
+  For the QCar, whose `base_link` is 8.5 cm behind the axle, that is slightly off in turns. Use `ground_truth` for the exact pose.
+
+## ROS topics (`<ns>` = `qcar` | `hiwonder`)
 | Topic | Type | Dir |
 |---|---|---|
+| `/<ns>/ackermann_cmd` | ackermann_msgs/AckermannDriveStamped | → sim |
 | `/<ns>/cmd_vel` | geometry_msgs/Twist | → sim |
-| `/car/drive` | ackermann_msgs/AckermannDriveStamped | → sim |
 | `/<ns>/odom` | nav_msgs/Odometry (50 Hz, wheel odom, frame `<ns>/odom`) | ← sim |
 | `/<ns>/ground_truth` | nav_msgs/Odometry (50 Hz, exact pose of base_link, frame `world`) | ← sim |
 | `/<ns>/scan` | sensor_msgs/LaserScan | ← sim |
-| `/<ns>/camera/image_raw`, `/<ns>/camera/camera_info` | sensor_msgs/Image, CameraInfo | ← sim |
-| `/<ns>/imu` | sensor_msgs/Imu | ← sim |
+| camera topics above, each with `camera_info` next to it | sensor_msgs/Image, CameraInfo | ← sim |
+| `/qcar/imu`, `/hiwonder/zed/zed_node/imu/data` | sensor_msgs/Imu (100 Hz) | ← sim |
 | `/<ns>/joint_states`, `/<ns>/robot_description` | | ← sim |
 | `/tf`, `/tf_static`, `/clock` | | ← sim |
 
-TF: `world → <ns>/odom` (static, at the spawn pose) `→ <ns>/base_link` (from the drive plugin) `→ <ns>/lidar_link, <ns>/camera_link → <ns>/camera_optical_link, wheels…`.
+TF: `world → <ns>/odom` (static, at the spawn pose) `→ <ns>/base_link` (from the drive plugin) `→` the car's frames
+(`qcar/lidar`, `qcar/qcar_camera_rgb_optical`, …; `hiwonder/base_scan`, `hiwonder/zed_left_camera_optical_frame`, …).
 All nodes use `use_sim_time:=true`.
 
 `/<ns>/ground_truth` is the reference for evaluating odometry, localization or SLAM. It is published
@@ -98,7 +117,8 @@ The covariance is zero.
 
 ## Files
 - `src/quick_sim/worlds/track.sdf`: the track world, which is the default. It uses `textures/track_markings.png`. `arena_5x5.sdf` is the 5 × 5 m test arena. Add obstacles to either.
-- `src/quick_sim/urdf/ackermann_car.urdf.xacro`, `diffbot.urdf.xacro`: the robots.
-- `src/quick_sim/urdf/common.xacro`: the lidar, camera, IMU and inertia macros.
-- `src/quick_sim/config/bridge.yaml`: the ROS↔Gazebo topic bridge. A new sensor needs an entry here.
-- `src/quick_sim/config/sim.rviz`, `src/quick_sim/launch/sim.launch.py`, `src/quick_sim/scripts/ackermann_to_twist.py`
+- `src/quick_sim/urdf/qcar.urdf.xacro`, `hiwonder_acker.urdf.xacro`: the cars. `meshes/qcar/` holds Quanser's meshes (Apache 2.0).
+- `src/quick_sim/urdf/common.xacro`: the inertia, sensor, ground-truth and Ackermann-drive macros.
+- `src/quick_sim/launch/sim.launch.py`: starts everything. It builds the ROS↔Gazebo bridge from the sensors and plugins
+  in each car's URDF, so a sensor added to a model is bridged without further edits.
+- `src/quick_sim/config/sim.rviz`, `src/quick_sim/scripts/ackermann_to_twist.py`

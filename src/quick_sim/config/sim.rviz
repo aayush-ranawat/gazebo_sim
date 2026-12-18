@@ -20,22 +20,22 @@ Visualization Manager:
       Enabled: false
       Value: false
     - Class: rviz_default_plugins/RobotModel
-      Name: Car Model
+      Name: QCar Model
       Enabled: true
       Description Source: Topic
       Description Topic:
-        Value: /car/robot_description
+        Value: /qcar/robot_description
         Depth: 5
         Durability Policy: Transient Local
         History Policy: Keep Last
         Reliability Policy: Reliable
-      TF Prefix: car
+      TF Prefix: qcar
       Value: true
     - Class: rviz_default_plugins/LaserScan
-      Name: Car Scan
+      Name: QCar Scan
       Enabled: true
       Topic:
-        Value: /car/scan
+        Value: /qcar/scan
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
@@ -46,32 +46,32 @@ Visualization Manager:
       Style: Flat Squares
       Value: true
     - Class: rviz_default_plugins/Image
-      Name: Car Camera
+      Name: QCar front CSI
       Enabled: true
       Topic:
-        Value: /car/camera/image_raw
+        Value: /qcar/csi_front/image_raw
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Best Effort
       Value: true
     - Class: rviz_default_plugins/RobotModel
-      Name: Diffbot Model
+      Name: Hiwonder Model
       Enabled: true
       Description Source: Topic
       Description Topic:
-        Value: /diffbot/robot_description
+        Value: /hiwonder/robot_description
         Depth: 5
         Durability Policy: Transient Local
         History Policy: Keep Last
         Reliability Policy: Reliable
-      TF Prefix: diffbot
+      TF Prefix: hiwonder
       Value: true
     - Class: rviz_default_plugins/LaserScan
-      Name: Diffbot Scan
+      Name: Hiwonder Scan
       Enabled: true
       Topic:
-        Value: /diffbot/scan
+        Value: /hiwonder/scan
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
@@ -82,15 +82,15 @@ Visualization Manager:
       Style: Flat Squares
       Value: true
     - Class: rviz_default_plugins/Image
-      Name: Diffbot Camera
-      Enabled: false
+      Name: Hiwonder ZED left
+      Enabled: true
       Topic:
-        Value: /diffbot/camera/image_raw
+        Value: /hiwonder/zed/zed_node/left/image_rect_color
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Best Effort
-      Value: false
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48

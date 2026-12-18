@@ -1,0 +1,226 @@
+<?xml version="1.0"?>
+<!-- Quanser QCar, for Gazebo.
+
+     Geometry from ~/repo/ros2_quanser/urdf/qcar.urdf (Quanser's qcar_ros2_original.urdf.xacro,
+     Apache 2.0): every link position, the meshes, the body/wheel/lidar masses and the joint
+     limits are Quanser's, and the link names are the same (qcar_ prefix).
+     As in that project:
+       - base_link is the project's: 8.46 cm BEHIND the rear axle, 1.19 cm above the floor
+       - `lidar` is the project's scan frame, base_link + (0.20, 0, 0.15), beam 0 = forwards
+     Added for simulation:
+       - collisions: a box for the body, cylinders for the tyres (the meshes are visual only)
+       - wheel inertia about the axle (Quanser's is about the wrong axis), 1 g links with
+         1e-6 inertia where Quanser has 1 g with 1e-3
+       - optical frames <camera>_optical for the camera images
+       - sensors and the AckermannSteering drive
+
+     Checked against the real car in ~/repo/ros2_quanser/urdf/README.md: wheelbase 25.7 cm,
+     track 15.7 cm, wheel diameter 6.6 cm. The real car steers only ~20 deg left / ~24 deg right;
+     this model uses Quanser's 30 deg limit (steering_limit below). -->
+<robot name="qcar" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="ns" default="qcar"/>
+  <xacro:arg name="all_cameras" default="false"/>   <!-- false: RealSense RGB + front CSI only -->
+  <xacro:property name="ns" value="$(arg ns)"/>
+  <xacro:include filename="common.xacro"/>
+
+  <xacro:property name="mesh_dir" value="package://quick_sim/meshes/qcar"/>
+  <xacro:property name="mm" value="0.001 0.001 0.001"/>
+
+  <!-- Quanser's geometry (metres, in qcar_base: the chassis centre, ~ at floor height) -->
+  <xacro:property name="front_x" value="0.12960"/>
+  <xacro:property name="rear_x" value="-0.12765"/>
+  <xacro:property name="front_y" value="0.05590"/>   <!-- steering pivot -->
+  <xacro:property name="rear_y" value="0.05610"/>
+  <xacro:property name="axle_z" value="0.03338"/>
+  <xacro:property name="wheel_r" value="0.033"/>     <!-- QCarWheel.stl: 66 mm -->
+  <xacro:property name="wheel_w" value="0.0245"/>
+  <xacro:property name="wheel_off" value="0.02255"/> <!-- tyre centre outboard of its joint (from the STL) -->
+  <xacro:property name="wheel_m" value="0.035"/>
+  <xacro:property name="steering_limit" value="0.523599"/>
+
+  <xacro:property name="wheelbase" value="${front_x - rear_x}"/>
+  <xacro:property name="track" value="${2 * (rear_y + wheel_off)}"/>
+
+  <material name="qcar_body"><color rgba="0.85 0.85 0.85 1"/></material>
+  <material name="qcar_red"><color rgba="0.8 0.0 0.0 1"/></material>
+  <material name="qcar_orange"><color rgba="1.0 0.42 0.04 1"/></material>
+  <material name="qcar_blue"><color rgba="0.0 0.0 0.8 1"/></material>
+
+  <!-- ============================ chassis ============================ -->
+  <link name="base_link"/>
+  <joint name="project_base_link_to_qcar" type="fixed">
+    <parent link="base_link"/>
+    <child link="qcar_base_link"/>
+    <origin xyz="0.21227 0.00045 -0.01152"/>
+  </joint>
+  <link name="qcar_base_link"/>
+  <joint name="qcar_base_link_to_chasis" type="fixed">
+    <parent link="qcar_base_link"/>
+    <child link="qcar_base"/>
+  </joint>
+  <link name="qcar_base">
+    <visual>
+      <geometry><mesh filename="${mesh_dir}/QCarBody.stl" scale="${mm}"/></geometry>
+      <material name="qcar_body"/>
+    </visual>
+    <collision>
+      <!-- bounding box of QCarBody.stl -->
+      <origin xyz="0.0038 -0.0026 0.0902"/>
+      <geometry><box size="0.409 0.156 0.153"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="2.552"/>
+      <inertia ixx="0.014884114666666665" ixy="0" ixz="0" iyy="0.045457287333333325" iyz="0" izz="0.04625266066666667"/>
+    </inertial>
+  </link>
+
+  <!-- ============================ wheels ============================ -->
+  <!-- tyre; the link frame is at the joint, the tyre sits wheel_off outboard along -y (mesh frame) -->
+  <xacro:macro name="qcar_wheel" params="name">
+    <link name="${name}">
+      <visual>
+        <geometry><mesh filename="${mesh_dir}/QCarWheel.stl" scale="${mm}"/></geometry>
+        <material name="qcar_red"/>
+      </visual>
+      <collision>
+        <origin xyz="0 ${-wheel_off} 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry>
+      </collision>
+      <xacro:cylinder_inertial m="${wheel_m}" r="${wheel_r}" h="${wheel_w}">
+        <origin xyz="0 ${-wheel_off} 0" rpy="${pi/2} 0 0"/>
+      </xacro:cylinder_inertial>
+    </link>
+    <xacro:tyre_friction link="${name}"/>
+  </xacro:macro>
+
+  <!-- left wheels: the mesh is turned 180 deg, so the axle axis is -y (= +y of the car) -->
+  <xacro:macro name="qcar_axle" params="side end parent">
+    <xacro:qcar_wheel name="qcar_${side}_${end}_wheel"/>
+    <joint name="qcar_${side}_${end}_axle" type="continuous">
+      <parent link="${parent}"/>
+      <child link="qcar_${side}_${end}_wheel"/>
+      <xacro:if value="${side == 'left'}">
+        <origin rpy="0 0 ${pi}"/>
+        <axis xyz="0 -1 0"/>
+      </xacro:if>
+      <xacro:unless value="${side == 'left'}">
+        <axis xyz="0 1 0"/>
+      </xacro:unless>
+      <limit effort="5.12766" velocity="244.8696"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- front: fixed hub -> steering joint -> axle carrier -> axle -->
+  <xacro:macro name="qcar_front" params="side sign hub_yaw">
+    <link name="qcar_${side}_steering_link">
+      <visual>
+        <origin rpy="0 0 ${hub_yaw}"/>
+        <geometry><mesh filename="${mesh_dir}/QCarSteeringHubL.stl" scale="${mm}"/></geometry>
+        <material name="qcar_orange"/>
+      </visual>
+      <xacro:dummy_inertial/>
+    </link>
+    <joint name="qcar_${side}_front_position_joint" type="fixed">
+      <parent link="qcar_base"/>
+      <child link="qcar_${side}_steering_link"/>
+      <origin xyz="${front_x} ${sign * front_y} ${axle_z}"/>
+    </joint>
+    <link name="qcar_${side}_front_axle_carrier"><xacro:dummy_inertial/></link>
+    <joint name="qcar_${side}_steering_joint" type="revolute">
+      <parent link="qcar_${side}_steering_link"/>
+      <child link="qcar_${side}_front_axle_carrier"/>
+      <axis xyz="0 0 1"/>
+      <limit effort="0.5649" lower="${-steering_limit}" upper="${steering_limit}" velocity="4.553"/>
+    </joint>
+    <xacro:qcar_axle side="${side}" end="front" parent="qcar_${side}_front_axle_carrier"/>
+  </xacro:macro>
+  <xacro:qcar_front side="left" sign="1" hub_yaw="0"/>
+  <xacro:qcar_front side="right" sign="-1" hub_yaw="3.14"/>
+
+  <!-- rear (driven) -->
+  <xacro:macro name="qcar_rear" params="side sign">
+    <link name="qcar_${side}_rear_axle_carrier"><xacro:dummy_inertial/></link>
+    <joint name="qcar_${side}_rear_position_joint" type="fixed">
+      <parent link="qcar_base"/>
+      <child link="qcar_${side}_rear_axle_carrier"/>
+      <origin xyz="${rear_x} ${sign * rear_y} ${axle_z}"/>
+    </joint>
+    <xacro:qcar_axle side="${side}" end="rear" parent="qcar_${side}_rear_axle_carrier"/>
+  </xacro:macro>
+  <xacro:qcar_rear side="left" sign="1"/>
+  <xacro:qcar_rear side="right" sign="-1"/>
+
+  <!-- ============================ lidar (RPLidar) ============================ -->
+  <link name="qcar_lidar">
+    <visual>
+      <geometry><mesh filename="${mesh_dir}/QCarLidar.stl" scale="${mm}"/></geometry>
+      <material name="qcar_blue"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.01075"/>
+      <geometry><cylinder radius="0.0365" length="0.0215"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.1"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="qcar_body_lidar_joint" type="fixed">
+    <parent link="qcar_base"/>
+    <child link="qcar_lidar"/>
+    <origin xyz="-0.01227 -0.00045 0.16152"/>
+  </joint>
+  <!-- the project's scan frame (base_to_lidar_tf), at the same point -->
+  <link name="lidar"/>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar"/>
+    <origin xyz="0.20 0 0.15"/>
+  </joint>
+  <!-- /<ns>/scan: 360 beams from -pi, 10 Hz, as qcar_lidar.py publishes. The scan plane is 1 cm
+       above the frame (as Quanser's qcar.gazebo), above the top of the body mesh. -->
+  <xacro:lidar_sensor ns="${ns}" link="lidar" topic="scan" samples="360" rate="10"
+                      min_range="0.05" max_range="12.0" z_offset="0.01"/>
+
+  <!-- ============================ cameras ============================ -->
+  <xacro:macro name="qcar_camera_frame" params="name xyz yaw">
+    <link name="qcar_${name}"/>
+    <joint name="qcar_${name}_joint" type="fixed">
+      <parent link="qcar_base"/>
+      <child link="qcar_${name}"/>
+      <origin xyz="${xyz}" rpy="0 0 ${yaw}"/>
+    </joint>
+    <xacro:optical_frame parent="qcar_${name}" name="qcar_${name}_optical"/>
+  </xacro:macro>
+  <xacro:qcar_camera_frame name="camera_rgb" xyz="0.081686 0.031547 0.15445" yaw="0"/>
+  <xacro:qcar_camera_frame name="camera_csi_front" xyz="0.19236 -0.000475 0.093029" yaw="0"/>
+  <xacro:qcar_camera_frame name="camera_csi_right" xyz="0.12887 -0.06755 0.093029" yaw="-1.5708"/>
+  <xacro:qcar_camera_frame name="camera_csi_back" xyz="-0.16669 -0.000578 0.093029" yaw="-3.1416"/>
+  <xacro:qcar_camera_frame name="camera_csi_left" xyz="0.12784 0.052497 0.093029" yaw="1.5708"/>
+
+  <!-- RealSense D435 colour: 640x480, 69.4 deg (Quanser's qcar.gazebo) -->
+  <xacro:camera_sensor ns="${ns}" link="qcar_camera_rgb" optical_frame="qcar_camera_rgb_optical"
+                       topic="rgb" image="image_color" width="640" height="480" hfov="1.21126" rate="30"/>
+  <!-- CSI cameras: 160 deg (Quanser's qcar.gazebo), 820x410 (the QCar's lowest CSI mode).
+       Rendered as pinhole images, without the real lenses' fisheye distortion. -->
+  <xacro:macro name="csi" params="name">
+    <xacro:camera_sensor ns="${ns}" link="qcar_camera_csi_${name}" optical_frame="qcar_camera_csi_${name}_optical"
+                         topic="csi_${name}" image="image_raw" width="820" height="410" hfov="2.79253" rate="30"/>
+  </xacro:macro>
+  <xacro:csi name="front"/>
+  <xacro:if value="$(arg all_cameras)">
+    <xacro:csi name="right"/>
+    <xacro:csi name="back"/>
+    <xacro:csi name="left"/>
+  </xacro:if>
+
+  <xacro:imu_sensor ns="${ns}" link="base_link" topic="imu"/>
+  <xacro:joint_state_publisher ns="${ns}"/>
+  <xacro:ground_truth ns="${ns}"/>
+
+  <xacro:ackermann_drive ns="${ns}"
+      rear_left="qcar_left_rear_axle" rear_right="qcar_right_rear_axle"
+      steer_left="qcar_left_steering_joint" steer_right="qcar_right_steering_joint"
+      wheelbase="${wheelbase}" track="${track}" kingpin_width="${2 * front_y}" wheel_radius="${wheel_r}"
+      steering_limit="${steering_limit}" max_speed="3.0" max_accel="3.0"/>
+</robot>

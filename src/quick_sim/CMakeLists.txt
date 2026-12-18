@@ -3,7 +3,7 @@ project(quick_sim)
 
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY launch worlds urdf config
+install(DIRECTORY launch worlds urdf meshes config
   DESTINATION share/${PROJECT_NAME})
 
 install(PROGRAMS scripts/ackermann_to_twist.py

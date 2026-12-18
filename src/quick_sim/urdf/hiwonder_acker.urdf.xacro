@@ -1,0 +1,217 @@
+<?xml version="1.0"?>
+<!-- Hiwonder Ackermann chassis (acker_car), for Gazebo.
+
+     Frames and measurements from ~/repo/acker_car/ros2_acker_ws/src/hardware_control/urdf/acker_car.urdf.xacro,
+     with the same link names, so the sim's TF matches the real car's:
+       base_link                  rear-axle centre ON THE FLOOR (REP-103: x forwards, y left, z up)
+       |- base_scan               LDS-03 lidar, frame of /<ns>/scan; mounted turned 181 deg,
+       |                          so beam 0 points BACKWARDS, as on the real car
+       `- zed_camera_link         ZED-M (frames as Stereolabs' zed_macro for the ZED-M)
+          `- zed_camera_center
+             |- zed_left_camera_frame  -> zed_left_camera_optical_frame
+             `- zed_right_camera_frame -> zed_right_camera_optical_frame
+     That file has no body (only a visual plate) and needs zed_description, so for simulation:
+       - wheels, steering joints, a body, collisions and masses are added. Those are ESTIMATES
+         (marked "est."), except wheelbase, rear track and the sensor poses.
+       - the ZED-M frames are written out here instead of using zed_macro
+     Driver limits from config/acker_hardware.yaml: steering +-18 deg, top speed 0.80 m/s. -->
+<robot name="hiwonder_acker" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="ns" default="hiwonder"/>
+  <xacro:arg name="all_cameras" default="false"/>   <!-- false: ZED-M left image only -->
+  <xacro:property name="ns" value="$(arg ns)"/>
+  <xacro:include filename="common.xacro"/>
+
+  <!-- ============ Measurements (copied from acker_car.urdf.xacro, 2026-12-14) ============ -->
+  <xacro:property name="wheelbase" value="0.173"/>
+  <xacro:property name="rear_track" value="0.1795"/>
+  <xacro:property name="wheel_radius" value="0.02775"/>   <!-- estimated there too -->
+
+  <xacro:property name="lidar_x" value="0.15166"/>
+  <xacro:property name="lidar_y" value="0.0"/>
+  <xacro:property name="lidar_z" value="${wheel_radius + 0.09061}"/>
+  <xacro:property name="lidar_yaw" value="${radians(181.0)}"/>
+  <xacro:property name="lidar_roll" value="0.0"/>
+
+  <xacro:property name="zed_lens_x" value="0.195"/>
+  <xacro:property name="zed_lens_y" value="0.030"/>
+  <xacro:property name="zed_lens_z" value="${wheel_radius + 0.053 + 0.01325}"/>
+  <xacro:property name="zed_roll" value="0.0"/>
+  <xacro:property name="zed_pitch" value="${radians(-0.6)}"/>
+  <xacro:property name="zed_yaw" value="${radians(-2.5)}"/>
+
+  <!-- ============ Simulation-only values ============ -->
+  <xacro:property name="front_track" value="${rear_track}"/>   <!-- est.: not measured -->
+  <xacro:property name="wheel_w" value="0.025"/>               <!-- est. -->
+  <xacro:property name="wheel_m" value="0.04"/>                <!-- est. -->
+  <xacro:property name="steering_limit" value="${radians(18.0)}"/>  <!-- max_steering_deg -->
+  <xacro:property name="max_speed" value="0.8"/>               <!-- max_motor_units 50 -->
+
+  <material name="hw_body"><color rgba="0.15 0.35 0.75 1"/></material>
+  <material name="hw_deck"><color rgba="0.2 0.2 0.2 1"/></material>
+  <material name="hw_black"><color rgba="0.08 0.08 0.08 1"/></material>
+  <material name="hw_grey"><color rgba="0.45 0.45 0.45 1"/></material>
+
+  <!-- ============================ body (est.) ============================ -->
+  <link name="base_link"/>
+
+  <xacro:macro name="hw_box" params="name xyz size m material">
+    <link name="${name}">
+      <visual><geometry><box size="${size}"/></geometry><material name="${material}"/></visual>
+      <collision><geometry><box size="${size}"/></geometry></collision>
+      <xacro:box_inertial m="${m}" x="${size.split()[0]}" y="${size.split()[1]}" z="${size.split()[2]}"><origin/></xacro:box_inertial>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}"/>
+    </joint>
+  </xacro:macro>
+  <!-- chassis frame with motors and steering, then the deck carrying the Jetson and battery -->
+  <xacro:hw_box name="chassis_link" xyz="0.09 0 0.045" size="0.25 0.12 0.03" m="0.9" material="hw_body"/>
+  <xacro:hw_box name="deck_link" xyz="0.07 0 0.0775" size="0.20 0.13 0.035" m="0.6" material="hw_deck"/>
+
+  <!-- ============================ wheels ============================ -->
+  <xacro:macro name="hw_wheel" params="name">
+    <link name="${name}">
+      <visual>
+        <origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_w}"/></geometry>
+        <material name="hw_black"/>
+      </visual>
+      <collision>
+        <origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_w}"/></geometry>
+      </collision>
+      <xacro:cylinder_inertial m="${wheel_m}" r="${wheel_radius}" h="${wheel_w}"><origin rpy="${pi/2} 0 0"/></xacro:cylinder_inertial>
+    </link>
+    <xacro:tyre_friction link="${name}"/>
+  </xacro:macro>
+
+  <!-- rear (driven): joint names as the real driver's wheel_states -->
+  <xacro:macro name="hw_rear" params="side sign">
+    <xacro:hw_wheel name="${side}_rear_wheel"/>
+    <joint name="${side}_rear_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${side}_rear_wheel"/>
+      <origin xyz="0 ${sign * rear_track / 2} ${wheel_radius}"/>
+      <axis xyz="0 1 0"/>
+      <limit effort="2.0" velocity="60"/>
+    </joint>
+  </xacro:macro>
+  <xacro:hw_rear side="left" sign="1"/>
+  <xacro:hw_rear side="right" sign="-1"/>
+
+  <!-- front (steered, free-rolling); kingpin at the tyre centre (est.) -->
+  <xacro:macro name="hw_front" params="side sign">
+    <link name="${side}_steering_link"><xacro:dummy_inertial/></link>
+    <joint name="${side}_steering_joint" type="revolute">
+      <parent link="base_link"/>
+      <child link="${side}_steering_link"/>
+      <origin xyz="${wheelbase} ${sign * front_track / 2} ${wheel_radius}"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${-steering_limit}" upper="${steering_limit}" effort="1.0" velocity="5"/>
+    </joint>
+    <xacro:hw_wheel name="${side}_front_wheel"/>
+    <joint name="${side}_front_wheel_joint" type="continuous">
+      <parent link="${side}_steering_link"/>
+      <child link="${side}_front_wheel"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+  </xacro:macro>
+  <xacro:hw_front side="left" sign="1"/>
+  <xacro:hw_front side="right" sign="-1"/>
+
+  <!-- ============================ LDS-03 lidar ============================ -->
+  <link name="base_scan">
+    <visual>
+      <geometry><cylinder radius="0.03" length="0.02"/></geometry>
+      <material name="hw_black"/>
+    </visual>
+    <collision><geometry><cylinder radius="0.03" length="0.02"/></geometry></collision>
+    <xacro:cylinder_inertial m="0.1" r="0.03" h="0.02"><origin/></xacro:cylinder_inertial>
+  </link>
+  <joint name="base_scan_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_scan"/>
+    <origin xyz="${lidar_x} ${lidar_y} ${lidar_z}" rpy="${lidar_roll} 0 ${lidar_yaw}"/>
+  </joint>
+  <!-- post from the deck to the lidar (est.) -->
+  <link name="lidar_post">
+    <visual><geometry><cylinder radius="0.012" length="0.015"/></geometry><material name="hw_grey"/></visual>
+    <xacro:dummy_inertial/>
+  </link>
+  <joint name="lidar_post_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_post"/>
+    <origin xyz="${lidar_x} ${lidar_y} ${lidar_z - 0.0175}"/>
+  </joint>
+  <!-- /<ns>/scan: 400 beams, 10 Hz (the real scans have 398-401), returns under 0.10 m dropped -->
+  <xacro:lidar_sensor ns="${ns}" link="base_scan" topic="scan" samples="400" rate="10"
+                      min_range="0.10" max_range="10.0"/>
+
+  <!-- ============================ ZED-M ============================ -->
+  <!-- zed_macro puts the left lens at (0, baseline/2, height/2) from zed_camera_link for the ZED-M.
+       Place zed_camera_link so that the left lens lands on the measured pose (as the real URDF). -->
+  <xacro:property name="zed_oy" value="0.0315"/>
+  <xacro:property name="zed_oz" value="0.01325"/>
+  <xacro:property name="zed_ra" value="${zed_oy * cos(zed_roll) - zed_oz * sin(zed_roll)}"/>
+  <xacro:property name="zed_rb" value="${zed_oy * sin(zed_roll) + zed_oz * cos(zed_roll)}"/>
+  <xacro:property name="zed_rc" value="${zed_rb * sin(zed_pitch)}"/>
+  <xacro:property name="zed_link_x" value="${zed_lens_x - (zed_rc * cos(zed_yaw) - zed_ra * sin(zed_yaw))}"/>
+  <xacro:property name="zed_link_y" value="${zed_lens_y - (zed_rc * sin(zed_yaw) + zed_ra * cos(zed_yaw))}"/>
+  <xacro:property name="zed_link_z" value="${zed_lens_z - zed_rb * cos(zed_pitch)}"/>
+
+  <link name="zed_camera_link"/>
+  <joint name="zed_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="zed_camera_link"/>
+    <origin xyz="${zed_link_x} ${zed_link_y} ${zed_link_z}" rpy="${zed_roll} ${zed_pitch} ${zed_yaw}"/>
+  </joint>
+  <link name="zed_camera_center">
+    <!-- ZED-M housing 30.5 x 124.5 x 26.5 mm, lenses on its front face -->
+    <visual>
+      <origin xyz="-0.01525 0 0"/>
+      <geometry><box size="0.0305 0.1245 0.0265"/></geometry>
+      <material name="hw_grey"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.01525 0 0"/>
+      <geometry><box size="0.0305 0.1245 0.0265"/></geometry>
+    </collision>
+    <xacro:box_inertial m="0.063" x="0.0305" y="0.1245" z="0.0265"><origin xyz="-0.01525 0 0"/></xacro:box_inertial>
+  </link>
+  <joint name="zed_camera_center_joint" type="fixed">
+    <parent link="zed_camera_link"/>
+    <child link="zed_camera_center"/>
+    <origin xyz="0 0 ${zed_oz}"/>
+  </joint>
+  <xacro:macro name="zed_eye" params="side sign with_camera">
+    <link name="zed_${side}_camera_frame"/>
+    <joint name="zed_${side}_camera_joint" type="fixed">
+      <parent link="zed_camera_center"/>
+      <child link="zed_${side}_camera_frame"/>
+      <origin xyz="0 ${sign * zed_oy} 0"/>
+    </joint>
+    <xacro:optical_frame parent="zed_${side}_camera_frame" name="zed_${side}_camera_optical_frame"/>
+    <!-- /<ns>/zed/zed_node/<side>/image_rect_color: 1280x720 at 30 Hz, as the real wrapper's
+         rectified image; ~90 deg wide (ZED-M HD720). rgb8 here, bgra8 on the car. -->
+    <xacro:if value="${with_camera}">
+      <xacro:camera_sensor ns="${ns}" link="zed_${side}_camera_frame" optical_frame="zed_${side}_camera_optical_frame"
+                           topic="zed/zed_node/${side}" image="image_rect_color"
+                           width="1280" height="720" hfov="1.5708" rate="30"/>
+    </xacro:if>
+  </xacro:macro>
+  <xacro:zed_eye side="left" sign="1" with_camera="true"/>
+  <xacro:zed_eye side="right" sign="-1" with_camera="$(arg all_cameras)"/>
+  <!-- the ZED-M's IMU, as /zed/zed_node/imu/data -->
+  <xacro:imu_sensor ns="${ns}" link="zed_camera_center" topic="zed/zed_node/imu/data"/>
+
+  <xacro:joint_state_publisher ns="${ns}"/>
+  <xacro:ground_truth ns="${ns}"/>
+
+  <xacro:ackermann_drive ns="${ns}"
+      rear_left="left_rear_wheel_joint" rear_right="right_rear_wheel_joint"
+      steer_left="left_steering_joint" steer_right="right_steering_joint"
+      wheelbase="${wheelbase}" track="${rear_track}" kingpin_width="${front_track}" wheel_radius="${wheel_radius}"
+      steering_limit="${steering_limit}" max_speed="${max_speed}" max_accel="3.0"/>
+</robot>

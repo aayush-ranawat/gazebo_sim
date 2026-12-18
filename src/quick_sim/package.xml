@@ -3,7 +3,7 @@
 <package format="3">
   <name>quick_sim</name>
   <version>0.1.0</version>
-  <description>5m x 5m walled Gazebo (Harmonic) arena with a 1/10-scale Ackermann car and a differential-drive (unicycle) robot, bridged to ROS 2.</description>
+  <description>Gazebo track and 5x5 m arena with a Quanser QCar and a Hiwonder Ackermann car, bridged to ROS 2</description>
   <maintainer email="user@example.com">dcl_user</maintainer>
   <license>Apache-2.0</license>
 
@@ -15,6 +15,7 @@
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>rviz2</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>ackermann_msgs</exec_depend>
